@@ -1246,6 +1246,11 @@ kbd {
   overflow: hidden;
   min-height: 54px;
 }
+#fAnswer {
+  resize: none;
+  overflow: hidden;
+  min-height: 180px;
+}
 #fNote {
   resize: none;
   overflow: hidden;

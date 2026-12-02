@@ -51,10 +51,6 @@
           <span class="pop-label">领域</span>
           <div class="pop-chips" id="domainChips"></div>
         </div>
-        <div class="pop-group">
-          <span class="pop-label">答题类型</span>
-          <div class="pop-chips" id="catChips"></div>
-        </div>
         <div class="pop-foot">
           <button class="text-btn" id="btnResetFilter">重置</button>
           <button class="primary-btn" id="btnApplyFilter">重新开始一轮</button>
@@ -70,10 +66,6 @@
   <div class="stage" id="stage">
     <div class="q-meta" id="qMeta"></div>
     <h1 class="q-text" id="qText"></h1>
-
-    <div class="frame-block" id="frameBlock">
-      <div class="skeleton" id="skeleton"></div>
-    </div>
 
     <details class="note-block" id="noteBlock">
       <summary><span class="note-tag">备注</span><kbd class="note-kbd">N</kbd></summary>
@@ -108,8 +100,6 @@
     </div>
 
     <div class="domain-tabs" id="domainTabs"></div>
-
-    <div class="cat-filter" id="catFilter"></div>
 
     <div class="bank-panel">
       <div class="bank-filters">
@@ -147,16 +137,10 @@
       <input class="domain-input" id="fDomain" placeholder="例如：RAG、网络、消息队列、MySQL、Redis…" autocomplete="off">
     </div>
 
-    <div class="field">
-      <span class="field-label">答题类型 <em>决定固定分段</em></span>
-      <div class="picker" id="catPicker"></div>
-      <div class="skeleton-preview" id="skeletonPreview"></div>
-    </div>
-
-    <div class="field">
-      <span class="field-label">按骨架分段 <em id="segHint">选完答题类型自动生成</em></span>
-      <div class="seg-editor" id="segEditor"></div>
-    </div>
+    <label class="field">
+      <span class="field-label">参考答案</span>
+      <textarea id="fAnswer" rows="8" placeholder="面试现场直接口述的完整答案，支持 Markdown 与代码块…"></textarea>
+    </label>
 
     <div class="field">
       <span class="field-label">
@@ -185,15 +169,13 @@
   <div class="modal-box">
     <h2 class="modal-title">批量导入</h2>
     <p class="modal-sub">
-      每条题以 <code>Q:</code> 开头，字段各占一行。<code>Q:</code> 必填，<code>DOMAIN:</code> 填领域（如 <code>MySQL</code>），<code>CAT:</code> 填 7 套答题类型之一；答案用 <code>SEG:</code> 一行写一段，以后补也行。<br>
+      每条题以 <code>Q:</code> 开头，字段各占一行。<code>Q:</code> 必填，<code>DOMAIN:</code> 填领域（如 <code>MySQL</code>），答案用 <code>A:</code> 写（可以换行多段，以后补也行）。<br>
       追问用 <code>FU:</code>，提示用 <code>|</code> 隔开；备注用 <code>NOTE:</code>，可以接着写多行。
     </p>
     <textarea id="importText" rows="13" spellcheck="false" placeholder="Q: 如何规避 RAG 系统中大模型的幻觉？
 DOMAIN: RAG
-CAT: 问题解决
-SEG: RAG 里的幻觉主要有两类：一是检索没召回，二是召回了模型自行推断。
-SEG: 一是在 Rerank 后卡阈值，二是 Prompt 硬约束，三是要求带引用编号，四是生成后核查。
-FU: 怎么量化幻觉率？ | 用大模型把回答拆成陈述句，逐句对照原文核验（Faithfulness）"></textarea>
+A: 事前规避抓四招：第一，Rerank 后卡阈值直接拒答；第二，Prompt 硬约束只按原文回答；第三，强制输出引用编号；第四，高敏场景生成后二次核查。
+FU: 怎么量化幻觉率？ | 用裁判模型逐句核对原文依据"></textarea>
     <div class="modal-foot">
       <span class="import-count" id="importCount"></span>
       <span class="spacer"></span>

@@ -12,15 +12,12 @@
     view: 'review',
     step: 0,
     session: null,
-    filter: { domain: '', cat: '', order: 'seq' },
+    filter: { domain: '', order: 'seq' },
     bankFilter: 'active',
     bankDomain: '',
-    bankCat: '',
     search: '',
     editing: null,
     editDomain: '',
-    editCat: '',
-    editSegs: [],
     editFu: [],
     editNote: '',
   };
@@ -39,8 +36,6 @@
     stage: $('#stage'),
     qMeta: $('#qMeta'),
     qText: $('#qText'),
-    frameBlock: $('#frameBlock'),
-    skeleton: $('#skeleton'),
     layers: $('#layers'),
     hint: $('#hint'),
     emptyState: $('#emptyState'),
@@ -48,9 +43,7 @@
     filterPop: $('#filterPop'),
     orderChips: $('#orderChips'),
     domainChips: $('#domainChips'),
-    catChips: $('#catChips'),
     domainTabs: $('#domainTabs'),
-    catFilter: $('#catFilter'),
     bankList: $('#bankList'),
     bankStat: $('#bankStat'),
     searchInput: $('#searchInput'),
@@ -61,10 +54,7 @@
     fQ: $('#fQ'),
     domainPicker: $('#domainPicker'),
     fDomain: $('#fDomain'),
-    segEditor: $('#segEditor'),
-    segHint: $('#segHint'),
-    catPicker: $('#catPicker'),
-    skeletonPreview: $('#skeletonPreview'),
+    fAnswer: $('#fAnswer'),
     fuEditor: $('#fuEditor'),
     fNote: $('#fNote'),
     noteBlock: $('#noteBlock'),
@@ -131,69 +121,26 @@
     return data;
   }
 
-  // ---------------- 骨架库 ----------------
+  // ---------------- 答案与展示层 ----------------
 
-  function cats() {
-    return (state.fw && state.fw.categories) || [];
-  }
-  function findCat(id) {
-    return cats().find((c) => c.id === id) || null;
-  }
-  function resolveCatId(cat, sub) {
-    const rawCat = typeof cat === 'string' ? cat.trim() : '';
-    const rawSub = typeof sub === 'string' ? sub.trim() : '';
-    if (rawCat && findCat(rawCat)) return rawCat;
-    if (rawSub && findCat(rawSub)) return rawSub;
-    const aliases = (state.fw && state.fw.aliases) || {};
-    const mapped = (rawSub && aliases[rawSub]) || (rawCat && aliases[rawCat]) || '';
-    if (mapped && findCat(mapped)) return mapped;
-    return (cats()[0] || {}).id || '概念原理';
-  }
-  // 答题类型的序号（从 0 开始），用于配色和「1」角标
-  function catIndex(catId) {
-    const i = cats().findIndex((c) => c.id === catId);
-    return i < 0 ? 0 : i;
+  function defaultCatId() {
+    const first = state.fw && Array.isArray(state.fw.categories) && state.fw.categories[0];
+    return (first && first.id) || '默认';
   }
 
-  // 这道题该用哪套分段标题：直接取该答题类型的 labels。
-  function labelsOf(item) {
-    const c = findCat(item.cat);
-    if (c && Array.isArray(c.labels) && c.labels.length) return c.labels;
-    return [];
+  function answerOf(item) {
+    return (item && Array.isArray(item.segments) ? item.segments : [])
+      .map((s) => (typeof s === 'string' ? s.trim() : ''))
+      .filter(Boolean)
+      .join('\n\n');
   }
-
-  // 按当前骨架段数对齐 segments：多余的空段直接裁掉，多余的非空段用空行拼到最后一段末尾，绝不丢字、绝不生成「补充 N」。
-  function fitSegments(segs, count) {
-    const arr = Array.isArray(segs) ? segs.slice() : [];
-    if (count <= 0) return arr;
-    const out = Array.from({ length: count }, (_, i) => (typeof arr[i] === 'string' ? arr[i] : ''));
-    if (arr.length > count) {
-      const tail = arr
-        .slice(count)
-        .map((s) => (typeof s === 'string' ? s.trim() : ''))
-        .filter(Boolean);
-      if (tail.length) {
-        const last = out[count - 1].trim();
-        out[count - 1] = last ? last + '\n\n' + tail.join('\n\n') : tail.join('\n\n');
-      }
-    }
-    return out;
-  }
-
-  // ---------------- 层：骨架的每一段就是一层 ----------------
 
   function buildLayers(item) {
-    const labels = labelsOf(item);
-    const segs = labels.length ? fitSegments(item.segments, labels.length) : Array.isArray(item.segments) ? item.segments : [];
     const layers = [];
-
-    const n = labels.length || segs.length;
-    for (let i = 0; i < n; i++) {
-      const text = segs[i] || '';
-      if (!text.trim()) continue;
-      layers.push({ key: 'seg' + i, kind: 'seg', num: i + 1, label: labels[i] || `第 ${i + 1} 段`, text });
+    const ans = answerOf(item);
+    if (ans) {
+      layers.push({ key: 'ans', kind: 'seg', label: '参考答案', text: ans });
     }
-
     if ((item.fu || []).length) {
       layers.push({ key: 'fu', kind: 'fu', label: '追问' });
     }
@@ -201,8 +148,7 @@
   }
 
   function isBlank(item) {
-    const hasSeg = (item.segments || []).some((s) => (s || '').trim());
-    return !hasSeg && !(item.fu || []).length;
+    return !answerOf(item) && !(item.fu || []).length;
   }
 
   function originBadgeHtml(item) {
@@ -221,31 +167,16 @@
 
       if (fwRes.ok) {
         state.fw = await fwRes.json();
-      } else {
-        showBanner('骨架配置 frameworks.json 读取失败，分段标题会退化成通用名。');
       }
 
       const data = await qRes.json();
       state.items = data.items || [];
-      const notes = [];
       if (data.errors && data.errors.length) {
         const sample = data.errors.slice(0, 3).map((e) => `第 ${e.line} 行：${e.msg}`).join('；');
-        notes.push(
+        showBanner(
           `bank.jsonl 有 ${data.errors.length} 行无法解析，已跳过。${sample}。如果在记事本里改过，请确认保存为 UTF-8 编码。`
         );
       }
-      if (data.tagFixed && data.tagFixed.length) {
-        const pairs = [...new Set(data.tagFixed.map((f) => `${f.from} → ${f.to}`))].join('、');
-        notes.push(`有 ${data.tagFixed.length} 道题还挂着旧标签名，已自动对齐到现在的名字（${pairs}）。`);
-      }
-      if (data.tagIssues && data.tagIssues.length) {
-        const sample = data.tagIssues
-          .slice(0, 3)
-          .map((x) => `${x.cat || '空'}「${x.q.slice(0, 12)}」`)
-          .join('、');
-        notes.push(`有 ${data.tagIssues.length} 道题的答题类型对不上现在的骨架（${sample}），打开编辑重选一次就能修好。`);
-      }
-      if (notes.length) showBanner(notes.join(' '));
       restoreSession();
       renderAll();
     } catch (err) {
@@ -316,7 +247,6 @@
   function buildQueue(filter) {
     let pool = aliveItems();
     if (filter.domain) pool = pool.filter((x) => domainOf(x) === filter.domain);
-    if (filter.cat) pool = pool.filter((x) => x.cat === filter.cat);
 
     if (filter.order === 'random') {
       pool = shuffle(pool.slice());
@@ -363,12 +293,12 @@
     const alive = new Set(aliveItems().map((x) => x.id));
     if (!s.queue.every((id) => alive.has(id))) return;
     const savedDomain = (s.filter && s.filter.domain) || '';
-    const savedCat = (s.filter && s.filter.cat) || '';
-    if (savedCat && !findCat(savedCat)) return;
-    state.session = s;
+    state.session = {
+      ...s,
+      filter: { domain: savedDomain, order: (s.filter && s.filter.order) || 'seq' },
+    };
     state.filter = {
       domain: savedDomain,
-      cat: savedCat,
       order: (s.filter && s.filter.order) || 'seq',
     };
     syncQueueWithItems();
@@ -402,7 +332,6 @@
   function renderAll() {
     renderReview();
     renderDomainTabs();
-    renderCatFilter();
     renderBank();
     renderFilterPopover();
   }
@@ -410,16 +339,12 @@
   // 顶部那个「只看 xxx」：筛选生效时必须看得见。
   function renderFilterState() {
     const dom = (state.filter && state.filter.domain) || '';
-    const cat = (state.filter && state.filter.cat) || '';
     const isReview = state.view === 'review';
     el.btnFilter.hidden = !isReview;
-    el.btnFilter.classList.toggle('is-active', isReview && Boolean(dom || cat || state.filter.order === 'random'));
-    const parts = [];
-    if (dom) parts.push(dom);
-    if (cat) parts.push(cat);
-    el.filterState.hidden = !parts.length || !isReview;
-    el.filterState.innerHTML = parts.length
-      ? `只看 ${escapeHtml(parts.join(' · '))}<button type="button" data-fclear title="取消筛选，回到全部题目">✕</button>`
+    el.btnFilter.classList.toggle('is-active', isReview && Boolean(dom || state.filter.order === 'random'));
+    el.filterState.hidden = !dom || !isReview;
+    el.filterState.innerHTML = dom
+      ? `只看 ${escapeHtml(dom)}<button type="button" data-fclear title="取消筛选，回到全部题目">✕</button>`
       : '';
   }
 
@@ -460,23 +385,20 @@
     el.stage.hidden = false;
     el.summary.hidden = true;
 
-    const ci = catIndex(item.cat);
     const dom = item.domain && item.domain.trim();
     const domHtml = dom ? `<span class="domain-chip">${escapeHtml(dom)}</span>` : '';
-    el.qMeta.innerHTML = `${domHtml}<span class="cat-chip c${ci}"><i>${ci + 1}</i>${escapeHtml(item.cat)}</span>${originBadgeHtml(item)}`;
+    el.qMeta.innerHTML = `${domHtml}${originBadgeHtml(item)}`;
 
     el.qText.textContent = item.q;
 
-    renderSkeleton(item);
-
-    // 分段内容：增量渲染，避免每次都重放动画
+    // 答案与追问：增量渲染，避免每次都重放动画
     renderLayers(item);
 
     const layers = buildLayers(item);
     el.hint.innerHTML = hintHtml(layers);
 
     if (!layers.length) {
-      el.layers.innerHTML = `<div class="empty-note">这道题还没有内容。先按上面的骨架自己讲一遍，再去「题库」把每一段补上。</div>`;
+      el.layers.innerHTML = `<div class="empty-note">这道题还没有参考答案。先自己讲一遍，再去「题库」把答案补上。</div>`;
       el.layers.dataset.qid = item.id;
       el.layers.dataset.count = '0';
     }
@@ -514,26 +436,6 @@
     paint(el.noteBlock);
   }
 
-  function renderSkeleton(item) {
-    const labels = labelsOf(item);
-    if (!labels.length) {
-      el.frameBlock.hidden = true;
-      return;
-    }
-    el.frameBlock.hidden = false;
-
-    // 显示当前答题类型的固定分段步骤，并随展开进度高亮。
-    el.skeleton.innerHTML = labels
-      .map((l, i) => {
-        const cls = i < state.step ? 'sk is-done' : i === state.step ? 'sk is-next' : 'sk';
-        return (
-          (i ? '<span class="sep">›</span>' : '') +
-          `<span class="${cls}"><i>${i + 1}</i><b>${escapeHtml(l)}</b></span>`
-        );
-      })
-      .join('');
-  }
-
   function renderLayers(item) {
     const want = buildLayers(item).slice(0, state.step);
     const sameQuestion = el.layers.dataset.qid === item.id;
@@ -566,7 +468,6 @@
     }
     return `<section class="layer l-seg">
       <div class="layer-head">
-        <span class="layer-num">${L.num}</span>
         <span class="layer-label">${escapeHtml(L.label)}</span>
       </div>
       <div class="layer-body markdown">${md(L.text)}</div>
@@ -598,15 +499,15 @@
     el.posInfo.textContent = '';
 
     el.summary.innerHTML = `
-      <h2 class="summary-title">这个类型下没有题目</h2>
-      <p class="summary-sub">换个答题类型，或者先把题目录进来。</p>
+      <h2 class="summary-title">这个领域下没有题目</h2>
+      <p class="summary-sub">换个领域，或者先把题目录进来。</p>
       <div class="summary-actions">
         <button class="primary-btn" id="btnResetScope">看全部题目</button>
         <button class="text-btn" id="btnToBank2">去题库</button>
       </div>`;
 
     $('#btnResetScope').addEventListener('click', () => {
-      state.filter = { domain: '', cat: '', order: 'seq' };
+      state.filter = { domain: '', order: 'seq' };
       state.session = null;
       renderFilterPopover();
       renderReview();
@@ -635,17 +536,6 @@
         .join('');
   }
 
-  function renderCatFilter() {
-    el.catFilter.innerHTML =
-      `<button class="chip ${state.bankCat ? '' : 'is-active'}" data-bankcat="">全部类型</button>` +
-      cats()
-        .map(
-          (c, i) =>
-            `<button class="chip ${state.bankCat === c.id ? 'is-active' : ''}" data-bankcat="${escapeHtml(c.id)}"><i class="dot c${i}"></i>${escapeHtml(c.id)}</button>`
-        )
-        .join('');
-  }
-
   function byFixedOrder(a, b) {
     if (a.createdAt < b.createdAt) return -1;
     if (a.createdAt > b.createdAt) return 1;
@@ -662,7 +552,6 @@
         <div class="q-row-tags">
           ${hasNote ? '<span class="has-note">备注</span>' : ''}
           ${x.deleted ? '' : originBadgeHtml(x)}
-          <span class="c c${catIndex(x.cat)}">${escapeHtml(x.cat)}</span>
           <span class="q-row-arrow" aria-hidden="true">›</span>
         </div>
       </div>`;
@@ -704,8 +593,6 @@
         else if (state.bankFilter === 'empty') list = list.filter((x) => isBlank(x));
       }
 
-      if (state.bankCat) list = list.filter((x) => x.cat === state.bankCat);
-
       if (kw) {
         list = list.filter((x) =>
           [
@@ -738,8 +625,8 @@
                 ? '当前筛选下还没有手动修改过的题目'
                 : state.bankFilter === 'empty'
                   ? '没有空白题，答案已全部补齐'
-                  : state.bankCat || state.bankDomain
-                    ? '当前筛选下还没有题目'
+                  : state.bankDomain
+                    ? '当前领域下还没有题目'
                     : '还没有题目，点右上角「新建题目」或「批量导入」';
       el.bankList.innerHTML = `<div class="list-empty">${text}</div>`;
       return;
@@ -787,15 +674,6 @@
             `<button class="chip ${state.filter.domain === name ? 'is-active' : ''}" data-fdomain="${escapeHtml(name)}">${escapeHtml(name)}</button>`
         )
         .join('');
-
-    el.catChips.innerHTML =
-      `<button class="chip ${state.filter.cat ? '' : 'is-active'}" data-fcat="">不限</button>` +
-      cats()
-        .map(
-          (c, i) =>
-            `<button class="chip ${state.filter.cat === c.id ? 'is-active' : ''}" data-fcat="${escapeHtml(c.id)}"><i class="dot c${i}"></i>${escapeHtml(c.id)}</button>`
-        )
-        .join('');
   }
 
   // ---------------- 背诵交互 ----------------
@@ -809,7 +687,6 @@
     state.step += 1;
 
     const before = el.layers.children.length;
-    renderSkeleton(item);
     renderLayers(item);
     el.hint.innerHTML = hintHtml(layers);
 
@@ -829,7 +706,8 @@
     const idx = s ? s.idx : 0;
 
     if (state.step < layers.length) {
-      const tip = state.step === 0 ? '先按骨架自己讲一遍，再展开' : '展开下一段';
+      const nextLayer = layers[state.step];
+      const tip = nextLayer && nextLayer.kind === 'fu' ? '展开追问' : '先自己讲一遍，再展开参考答案';
       return `<span class="hint-item"><kbd>Space</kbd>${tip}</span>`;
     }
     if (total <= 1) return '';
@@ -878,7 +756,6 @@
       el.progressBar.style.width = '0';
       renderFilterState();
       renderDomainTabs();
-      renderCatFilter();
       renderBank();
     }
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -917,16 +794,12 @@
     el.fQ.value = item ? item.q : '';
     state.editDomain = item ? item.domain || '' : state.bankDomain && state.bankDomain !== '未分类' ? state.bankDomain : '';
     el.fDomain.value = state.editDomain;
+    el.fAnswer.value = item ? answerOf(item) : '';
     el.fNote.value = item ? item.note || '' : '';
     state.editNote = el.fNote.value;
-
-    // 答题类型对齐到当前配置：老题如果挂着旧名字，自动按 aliases 落到新名字上。
-    state.editCat = item ? resolveCatId(item.cat, item.sub) : (cats()[0] || {}).id || '概念原理';
-    state.editSegs = fitSegments(item ? item.segments : [], labelsOf({ cat: state.editCat }).length);
     state.editFu = item ? item.fu.map((f) => ({ ...f })) : [];
 
     renderDomainPicker();
-    renderCatPicker();
     renderFuEditor();
 
     el.btnDelete.hidden = !item;
@@ -938,8 +811,8 @@
     // 抽屉打开后才有真实布局，这时再量一次高度
     setTimeout(() => {
       autoGrow(el.fQ);
+      autoGrow(el.fAnswer);
       autoGrow(el.fNote);
-      $$('[data-seg]', el.segEditor).forEach(autoGrow);
     }, 130);
     setTimeout(() => el.fQ.focus(), 120);
   }
@@ -967,65 +840,13 @@
       .join('');
   }
 
-  function renderCatPicker() {
-    el.catPicker.innerHTML = cats()
-      .map(
-        (c, i) =>
-          `<button type="button" class="${c.id === state.editCat ? 'is-on' : ''}" data-cat="${escapeHtml(c.id)}"><i class="dot c${i}"></i>${escapeHtml(c.id)}</button>`
-      )
-      .join('');
-
-    const labels = labelsOf({ cat: state.editCat });
-    el.skeletonPreview.innerHTML = labels
-      .map(
-        (l, i) =>
-          (i ? '<span class="sp-sep">›</span>' : '') +
-          `<span class="sp-step"><i>${i + 1}</i>${escapeHtml(l)}</span>`
-      )
-      .join('');
-
-    renderSegEditor();
-  }
-
   // 输入框跟着内容长高，内部永远不出滚动条
   function autoGrow(node) {
     if (!node || node.tagName !== 'TEXTAREA') return;
     node.style.height = 'auto';
     // +6 留一点余量，最后一行不贴边；永远比刚好放下稍微长一点
-    const minH = node.id === 'fQ' ? 54 : 96;
+    const minH = node.id === 'fQ' ? 54 : node.id === 'fAnswer' ? 180 : 96;
     node.style.height = Math.max(node.scrollHeight + 6, minH) + 'px';
-  }
-
-  function renderSegEditor() {
-    const labels = labelsOf({ cat: state.editCat });
-    const n = labels.length;
-
-    if (!n) {
-      el.segEditor.innerHTML = '<div class="focus-hint">这套骨架没有配置分段。</div>';
-      el.segHint.textContent = '';
-      return;
-    }
-
-    state.editSegs = fitSegments(state.editSegs, n);
-    el.segHint.textContent = `${n} 段，每段必填`;
-
-    el.segEditor.innerHTML = labels
-      .map(
-        (l, i) => `<div class="seg-row">
-          <div class="seg-head">
-            <span class="seg-idx">${i + 1}</span>
-            <span class="seg-label">${escapeHtml(l)}</span>
-          </div>
-          <textarea data-seg="${i}" rows="3" placeholder="写「${escapeHtml(l)}」这一段"></textarea>
-        </div>`
-      )
-      .join('');
-
-    $$('[data-seg]', el.segEditor).forEach((t) => {
-      const v = state.editSegs[Number(t.dataset.seg)];
-      t.value = typeof v === 'string' ? v : '';
-      autoGrow(t);
-    });
   }
 
   function renderFuEditor() {
@@ -1051,19 +872,17 @@
       return;
     }
 
-    const labels = labelsOf({ cat: state.editCat });
-    const boxes = $$('[data-seg]', el.segEditor);
-    const rawSegs = boxes.length ? boxes.map((node) => node.value) : state.editSegs.slice();
-    const segs = labels.length ? fitSegments(rawSegs, labels.length) : rawSegs;
+    const ans = el.fAnswer.value.trim();
+    const segs = ans ? [ans] : [];
 
     const payload = {
       q,
       domain: el.fDomain.value.trim(),
-      cat: state.editCat,
+      cat: defaultCatId(),
       segments: segs,
       fu: state.editFu.filter((f) => f.q.trim()),
       note: el.fNote.value.trim(),
-      edited: segs.some((s) => s.trim()),
+      edited: Boolean(ans),
     };
     if (state.editing) payload.id = state.editing.id;
 
@@ -1245,12 +1064,12 @@
     const newIds = [];
     for (const p of fresh) {
       try {
-        const cat = resolveCatId(p.cat, p.sub);
+        const mergedAns = (p.segments || []).map((s) => s.trim()).filter(Boolean).join('\n\n');
         const res = await api('/api/questions', {
           q: p.q,
           domain: p.domain || (state.bankDomain && state.bankDomain !== '未分类' ? state.bankDomain : ''),
-          cat,
-          segments: p.segments,
+          cat: defaultCatId(),
+          segments: mergedAns ? [mergedAns] : [],
           fu: p.fu,
           note: p.note || '',
           edited: false,
@@ -1323,15 +1142,8 @@
       state.filter.domain = next && state.filter.domain === next ? '' : next;
       renderFilterPopover();
     });
-    el.catChips.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-fcat]');
-      if (!b) return;
-      const next = b.dataset.fcat;
-      state.filter.cat = next && state.filter.cat === next ? '' : next;
-      renderFilterPopover();
-    });
     $('#btnResetFilter').addEventListener('click', () => {
-      state.filter = { domain: '', cat: '', order: 'seq' };
+      state.filter = { domain: '', order: 'seq' };
       renderFilterPopover();
     });
     $('#btnApplyFilter').addEventListener('click', applyFilter);
@@ -1339,7 +1151,7 @@
     // 点顶部那个「只看 xxx ✕」就取消筛选，回到全部题目
     el.filterState.addEventListener('click', (e) => {
       if (!e.target.closest('[data-fclear]')) return;
-      state.filter = { ...state.filter, domain: '', cat: '' };
+      state.filter = { ...state.filter, domain: '' };
       renderFilterPopover();
       applyFilter();
     });
@@ -1372,14 +1184,6 @@
         renderBank();
       })
     );
-    el.catFilter.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-bankcat]');
-      if (!b) return;
-      const next = b.dataset.bankcat;
-      state.bankCat = next && state.bankCat === next ? '' : next;
-      renderCatFilter();
-      renderBank();
-    });
     el.searchInput.addEventListener('input', () => {
       state.search = el.searchInput.value;
       renderBank();
@@ -1426,19 +1230,6 @@
       renderDomainPicker();
     });
 
-    el.catPicker.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-cat]');
-      if (!b) return;
-      state.editCat = b.dataset.cat;
-      state.editSegs = fitSegments(state.editSegs, labelsOf({ cat: state.editCat }).length);
-      state.drawerDirty = true;
-      renderCatPicker();
-    });
-    el.segEditor.addEventListener('input', (e) => {
-      const node = e.target.closest('[data-seg]');
-      if (!node) return;
-      state.editSegs[Number(node.dataset.seg)] = node.value;
-    });
     $('#btnAddFu').addEventListener('click', () => {
       state.editFu.push({ q: '', hint: '' });
       renderFuEditor();
