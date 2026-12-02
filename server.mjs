@@ -1,5 +1,5 @@
 // 本地背题服务 —— 零依赖，只用 Node 内置模块
-// 数据真相源：data/bank.jsonl（一行一题）
+// 数据真相源：data/bank.jsonl（在用题）+ data/deleted.jsonl（回收站已删题）
 
 import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -10,10 +10,11 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(ROOT, 'data');
 const BANK = path.join(DATA_DIR, 'bank.jsonl');
+const TRASH = path.join(DATA_DIR, 'deleted.jsonl');
 const FRAMEWORKS = path.join(DATA_DIR, 'frameworks.json');
 const WEB_DIR = path.join(ROOT, 'web');
 const VENDOR_DIR = path.join(ROOT, 'vendor');
-const PORT_START = 7788;
+const PORT_START = Number(process.env.PORT) || 7788;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -149,27 +150,7 @@ function tagError(tag) {
   );
 }
 
-async function loadBank() {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  let text = '';
-  try {
-    text = await fs.readFile(BANK, 'utf8');
-  } catch (err) {
-    if (err.code === 'ENOENT') {
-      await fs.writeFile(BANK, '', 'utf8');
-      items = [];
-      loadErrors = [];
-      tagFixed = [];
-      tagIssues = [];
-      return;
-    }
-    throw err;
-  }
-  await loadFrameworks();
-  const parsed = [];
-  const errors = [];
-  const fixed = [];
-  const issues = [];
+function parseJsonlInto(text, defaultDeleted, acc) {
   text.split(/\r?\n/).forEach((line, i) => {
     const s = line.trim();
     if (!s) return;
@@ -178,21 +159,61 @@ async function loadBank() {
       if (!o || typeof o !== 'object') throw new Error('不是 JSON 对象');
       if (!o.q || !String(o.q).trim()) throw new Error('缺少 q 字段');
       const tag = resolveTag(o.cat, o.sub);
-      const item = normalize({ ...o, cat: tag.cat });
+      const item = normalize({
+        ...o,
+        cat: tag.cat,
+        deleted: defaultDeleted ? true : o.deleted === true,
+      });
+      if (acc.seenIds.has(item.id)) return;
+      acc.seenIds.add(item.id);
       if (tag.moved) {
-        fixed.push({ id: item.id, q: item.q, from: tag.from, to: tag.cat });
+        acc.fixed.push({ id: item.id, q: item.q, from: tag.from, to: tag.cat });
       } else if (!tag.ok) {
-        issues.push({ id: item.id, q: item.q, cat: item.cat });
+        acc.issues.push({ id: item.id, q: item.q, cat: item.cat });
       }
-      parsed.push(item);
+      acc.parsed.push(item);
     } catch (err) {
-      errors.push({ line: i + 1, msg: err.message });
+      acc.errors.push({ line: i + 1, msg: err.message });
     }
   });
-  items = parsed;
-  loadErrors = errors;
-  tagFixed = fixed;
-  tagIssues = issues;
+}
+
+async function statMtime(filePath) {
+  try {
+    return (await fs.stat(filePath)).mtimeMs;
+  } catch {
+    return -1;
+  }
+}
+
+async function loadBank() {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  let bankText = '';
+  try {
+    bankText = await fs.readFile(BANK, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') {
+      await fs.writeFile(BANK, '', 'utf8');
+    } else {
+      throw err;
+    }
+  }
+  let trashText = '';
+  try {
+    trashText = await fs.readFile(TRASH, 'utf8');
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
+  await loadFrameworks();
+  const acc = { parsed: [], errors: [], fixed: [], issues: [], seenIds: new Set() };
+  parseJsonlInto(bankText, false, acc);
+  parseJsonlInto(trashText, true, acc);
+  items = acc.parsed;
+  loadErrors = acc.errors;
+  tagFixed = acc.fixed;
+  tagIssues = acc.issues;
+  lastMtimeMs = await statMtime(BANK);
+  lastTrashMtimeMs = await statMtime(TRASH);
 }
 
 // ---------- 防丢失三件套：事件流水 + 覆盖前快照 + 空列表熔断 ----------
@@ -228,14 +249,16 @@ async function backupCurrent() {
   }
 }
 
-// 串行 + 原子写入：先写 .tmp 再 rename，避免半截文件
+// 串行 + 原子写入：在用题写 bank.jsonl、已删题写 deleted.jsonl，先写 .tmp 再 rename，避免半截文件
 let writeChain = Promise.resolve();
 function persist(opts = {}) {
   const snapshot = items.slice(); // 拷贝快照，不持有引用
   const allowEmpty = opts.allowEmpty === true;
   const run = async () => {
-    // 熔断：绝不用一个空列表去覆盖还有内容的题库
-    if (!snapshot.length && !allowEmpty) {
+    const activeSnap = snapshot.filter((x) => !x.deleted);
+    const trashSnap = snapshot.filter((x) => x.deleted);
+    // 熔断：绝不用一个空列表去覆盖还有内容的在用题库
+    if (!activeSnap.length && !allowEmpty) {
       let old = '';
       try {
         old = await fs.readFile(BANK, 'utf8');
@@ -245,39 +268,33 @@ function persist(opts = {}) {
         throw new Error('已拒绝：写入内容为空，但磁盘上还有题目。请检查后重试。');
       }
     }
-    const text = snapshot.map((x) => JSON.stringify(x)).join('\n') + (snapshot.length ? '\n' : '');
-    const tmp = BANK + '.tmp';
+    const bankText = activeSnap.map((x) => JSON.stringify(x)).join('\n') + (activeSnap.length ? '\n' : '');
+    const trashText = trashSnap.map((x) => JSON.stringify(x)).join('\n') + (trashSnap.length ? '\n' : '');
+    const bankTmp = BANK + '.tmp';
+    const trashTmp = TRASH + '.tmp';
     await backupCurrent();
-    await fs.writeFile(tmp, text, 'utf8');
-    await fs.rename(tmp, BANK);
-    try {
-      const st = await fs.stat(BANK);
-      lastMtimeMs = st.mtimeMs;
-    } catch {}
+    await fs.writeFile(bankTmp, bankText, 'utf8');
+    await fs.rename(bankTmp, BANK);
+    await fs.writeFile(trashTmp, trashText, 'utf8');
+    await fs.rename(trashTmp, TRASH);
+    lastMtimeMs = await statMtime(BANK);
+    lastTrashMtimeMs = await statMtime(TRASH);
   };
   writeChain = writeChain.then(run, run);
   return writeChain;
 }
 
 // 你在外部用记事本改了文件时，下次请求自动重新载入
-let lastMtimeMs = 0;
+let lastMtimeMs = -1;
+let lastTrashMtimeMs = -1;
 async function reloadIfChanged() {
-  let st;
-  try {
-    st = await fs.stat(BANK);
-  } catch {
-    return;
-  }
-  let fwChanged = false;
-  try {
-    const fs2 = await fs.stat(FRAMEWORKS);
-    // 改了骨架配置（改名、合并、改段标题）也要重新对齐一次，
-    // 否则内存里还挂着旧 Tag 名，要等重启才生效。
-    fwChanged = fs2.mtimeMs !== fwMtimeMs;
-  } catch {}
-  if (st.mtimeMs === lastMtimeMs && !fwChanged) return;
+  const bankMtime = await statMtime(BANK);
+  if (bankMtime === -1) return;
+  const trashMtime = await statMtime(TRASH);
+  const fwMtime = await statMtime(FRAMEWORKS);
+  const fwChanged = fwMtime !== -1 && fwMtime !== fwMtimeMs;
+  if (bankMtime === lastMtimeMs && trashMtime === lastTrashMtimeMs && !fwChanged) return;
   await loadBank();
-  lastMtimeMs = st.mtimeMs;
 }
 
 // ---------- HTTP ----------
@@ -440,7 +457,7 @@ const handler = async (req, res) => {
       if (!it) return json(res, 404, { error: '题目不存在' });
       it.deleted = true;
       it.updatedAt = nowISO();
-      await persist();
+      await persist({ allowEmpty: true });
       await appendHistory('delete', it);
       return json(res, 200, { ok: true });
     }
@@ -568,10 +585,6 @@ async function listenOn(port) {
 
 async function main() {
   await loadBank();
-  try {
-    const st = await fs.stat(BANK);
-    lastMtimeMs = st.mtimeMs;
-  } catch {}
   let server = null;
   const port = PORT_START;
   try {
@@ -600,11 +613,16 @@ async function main() {
   }
 
   const url = `http://127.0.0.1:${port}/`;
+  const activeTotal = items.filter((x) => !x.deleted).length;
+  const trashTotal = items.length - activeTotal;
   console.log('');
   console.log('  背题 · 本地服务已启动');
   console.log('  ' + url);
-  console.log(`  题库：${BANK}`);
-  console.log(`  共 ${items.length} 道题${loadErrors.length ? `（${loadErrors.length} 行格式错误已跳过）` : ''}`);
+  console.log(`  在用题库：${BANK}`);
+  console.log(`  已删回收：${TRASH}`);
+  console.log(
+    `  共 ${activeTotal} 道在用题（回收站 ${trashTotal} 题）${loadErrors.length ? `（${loadErrors.length} 行格式错误已跳过）` : ''}`
+  );
   if (tagFixed.length) {
     console.log(`  已按 aliases 对齐 ${tagFixed.length} 道题的旧标签名：`);
     for (const f of tagFixed.slice(0, 10)) console.log(`    ${f.from} → ${f.to}　${f.q.slice(0, 20)}`);
