@@ -100,7 +100,7 @@
     <div class="bank-head">
       <div class="search-wrap">
         <svg class="search-ico" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.8"/><path d="M10.8 10.8L14 14"/></svg>
-        <input class="search" id="searchInput" placeholder="搜索题目、答案或备注…" autocomplete="off">
+        <input class="search" id="searchInput" placeholder="搜索题目、ID、答案或备注…" autocomplete="off">
         <kbd class="search-kbd">/</kbd>
       </div>
       <button class="outline-btn" id="btnImport">批量导入</button>
@@ -130,6 +130,7 @@
   <div class="drawer-head">
     <div class="drawer-head-left">
       <span id="drawerTitle">新建题目</span>
+      <button type="button" class="id-pill" id="drawerId" title="点击复制题目 ID" hidden></button>
       <span class="origin-pill" id="drawerOrigin" hidden></span>
     </div>
     <button class="icon-btn" id="drawerClose" title="关闭">✕</button>

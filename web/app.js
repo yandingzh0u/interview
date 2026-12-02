@@ -56,6 +56,7 @@
     searchInput: $('#searchInput'),
     drawer: $('#drawer'),
     drawerTitle: $('#drawerTitle'),
+    drawerId: $('#drawerId'),
     drawerOrigin: $('#drawerOrigin'),
     fQ: $('#fQ'),
     domainPicker: $('#domainPicker'),
@@ -679,27 +680,47 @@
     }
 
     let list = state.items.slice();
-
-    if (state.bankFilter === 'deleted') {
-      list = list.filter((x) => x.deleted);
-    } else {
-      list = list.filter((x) => !x.deleted);
-      if (state.bankDomain) list = list.filter((x) => domainOf(x) === state.bankDomain);
-      if (state.bankFilter === 'default') list = list.filter((x) => !x.edited && !isBlank(x));
-      else if (state.bankFilter === 'edited') list = list.filter((x) => x.edited && !isBlank(x));
-      else if (state.bankFilter === 'empty') list = list.filter((x) => isBlank(x));
-    }
-
-    if (state.bankCat) list = list.filter((x) => x.cat === state.bankCat);
-
     const kw = state.search.trim().toLowerCase();
-    if (kw) {
-      list = list.filter((x) =>
-        [x.domain || '', x.q, (x.segments || []).join(' '), x.note || '']
-          .join('\n')
-          .toLowerCase()
-          .includes(kw)
-      );
+    const isIdQuery = /^q_[a-z0-9_]+$/i.test(kw);
+
+    if (isIdQuery) {
+      // 搜题目 ID（如 q_rd05dl）时跨领域/类型直达，优先匹配在用题，没命中再兜底查回收站
+      const pool =
+        state.bankFilter === 'deleted'
+          ? list.filter((x) => x.deleted)
+          : list.filter((x) => !x.deleted);
+      list = pool.filter((x) => (x.id || '').toLowerCase().includes(kw));
+      if (!list.length && state.bankFilter !== 'deleted') {
+        list = state.items.filter((x) => x.deleted && (x.id || '').toLowerCase().includes(kw));
+      }
+    } else {
+      if (state.bankFilter === 'deleted') {
+        list = list.filter((x) => x.deleted);
+      } else {
+        list = list.filter((x) => !x.deleted);
+        if (state.bankDomain) list = list.filter((x) => domainOf(x) === state.bankDomain);
+        if (state.bankFilter === 'default') list = list.filter((x) => !x.edited && !isBlank(x));
+        else if (state.bankFilter === 'edited') list = list.filter((x) => x.edited && !isBlank(x));
+        else if (state.bankFilter === 'empty') list = list.filter((x) => isBlank(x));
+      }
+
+      if (state.bankCat) list = list.filter((x) => x.cat === state.bankCat);
+
+      if (kw) {
+        list = list.filter((x) =>
+          [
+            x.id || '',
+            x.domain || '',
+            x.q,
+            (x.segments || []).join(' '),
+            (x.fu || []).map((f) => `${f.q || ''} ${f.hint || ''}`).join(' '),
+            x.note || '',
+          ]
+            .join('\n')
+            .toLowerCase()
+            .includes(kw)
+        );
+      }
     }
 
     list.sort(byFixedOrder);
@@ -724,8 +745,8 @@
       return;
     }
 
-    // 「全部领域」下按领域分组展示，清晰隔开每个板块；点进具体领域或回收站时直接平铺。
-    if (state.bankFilter !== 'deleted' && !state.bankDomain) {
+    // 「全部领域」或按 ID 跨领域直达时按领域分组展示，方便一眼看出所属板块；回收站直接平铺。
+    if (state.bankFilter !== 'deleted' && (!state.bankDomain || isIdQuery) && !list.some((x) => x.deleted)) {
       const domainOrder = domains().map(([name]) => name);
       const grouped = new Map(domainOrder.map((d) => [d, []]));
       for (const x of list) {
@@ -872,6 +893,12 @@
 
     const item = state.editing;
     el.drawerTitle.textContent = item ? (item.deleted ? '查看题目（已删除）' : '编辑题目') : '新建题目';
+    if (item && item.id) {
+      el.drawerId.textContent = item.id;
+      el.drawerId.hidden = false;
+    } else {
+      el.drawerId.hidden = true;
+    }
     if (item && !item.deleted) {
       el.drawerOrigin.hidden = false;
       if (isBlank(item)) {
@@ -1364,6 +1391,17 @@
 
     // 抽屉
     $('#btnNew').addEventListener('click', () => openDrawer(null));
+    el.drawerId.addEventListener('click', async () => {
+      const id = state.editing && state.editing.id;
+      if (!id) return;
+      try {
+        await navigator.clipboard.writeText(id);
+        el.drawerId.textContent = '已复制';
+        setTimeout(() => {
+          if (state.editing && state.editing.id === id) el.drawerId.textContent = id;
+        }, 1000);
+      } catch {}
+    });
     $('#drawerClose').addEventListener('click', () => closeDrawer());
     $('#drawerCancel').addEventListener('click', () => closeDrawer());
     $('#drawerSave').addEventListener('click', saveDrawer);
