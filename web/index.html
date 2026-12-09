@@ -66,6 +66,7 @@
   <div class="stage" id="stage">
     <div class="q-meta" id="qMeta"></div>
     <h1 class="q-text" id="qText"></h1>
+    <div class="q-aliases" id="qAliases" hidden></div>
 
     <details class="note-block" id="noteBlock">
       <summary><span class="note-tag">备注</span><kbd class="note-kbd">N</kbd></summary>
@@ -92,7 +93,7 @@
     <div class="bank-head">
       <div class="search-wrap">
         <svg class="search-ico" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.8"/><path d="M10.8 10.8L14 14"/></svg>
-        <input class="search" id="searchInput" placeholder="搜索题目、ID、答案或备注…" autocomplete="off">
+        <input class="search" id="searchInput" placeholder="搜索题目、问法、ID、答案或备注…" autocomplete="off">
         <kbd class="search-kbd">/</kbd>
       </div>
       <button class="outline-btn" id="btnImport">批量导入</button>
@@ -129,6 +130,11 @@
     <label class="field">
       <span class="field-label">题目</span>
       <textarea id="fQ" rows="3" placeholder="面试官怎么问，就怎么写。可以换行"></textarea>
+    </label>
+
+    <label class="field">
+      <span class="field-label">另一些问法 <em>每行一条，显示在题目下方（可选）</em></span>
+      <textarea id="fAliases" rows="2" placeholder="换种问法也能一眼认出是同一题，每行一条…"></textarea>
     </label>
 
     <div class="field">

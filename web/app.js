@@ -36,6 +36,7 @@
     stage: $('#stage'),
     qMeta: $('#qMeta'),
     qText: $('#qText'),
+    qAliases: $('#qAliases'),
     layers: $('#layers'),
     hint: $('#hint'),
     emptyState: $('#emptyState'),
@@ -52,6 +53,7 @@
     drawerId: $('#drawerId'),
     drawerOrigin: $('#drawerOrigin'),
     fQ: $('#fQ'),
+    fAliases: $('#fAliases'),
     domainPicker: $('#domainPicker'),
     fDomain: $('#fDomain'),
     fAnswer: $('#fAnswer'),
@@ -390,6 +392,16 @@
     el.qMeta.innerHTML = `${domHtml}${originBadgeHtml(item)}`;
 
     el.qText.textContent = item.q;
+    const aliases = Array.isArray(item.aliases) ? item.aliases.map((s) => String(s || '').trim()).filter(Boolean) : [];
+    if (aliases.length) {
+      el.qAliases.hidden = false;
+      el.qAliases.innerHTML =
+        `<span class="q-aliases-tag">另一些问法</span>` +
+        `<ul class="q-aliases-list">${aliases.map((a) => `<li>${escapeHtml(a)}</li>`).join('')}</ul>`;
+    } else {
+      el.qAliases.hidden = true;
+      el.qAliases.innerHTML = '';
+    }
 
     // 答案与追问：增量渲染，避免每次都重放动画
     renderLayers(item);
@@ -599,6 +611,7 @@
             x.id || '',
             x.domain || '',
             x.q,
+            (x.aliases || []).join(' '),
             (x.segments || []).join(' '),
             (x.fu || []).map((f) => `${f.q || ''} ${f.hint || ''}`).join(' '),
             x.note || '',
@@ -792,6 +805,7 @@
       el.drawerOrigin.hidden = true;
     }
     el.fQ.value = item ? item.q : '';
+    el.fAliases.value = item && Array.isArray(item.aliases) ? item.aliases.join('\n') : '';
     state.editDomain = item ? item.domain || '' : state.bankDomain && state.bankDomain !== '未分类' ? state.bankDomain : '';
     el.fDomain.value = state.editDomain;
     el.fAnswer.value = item ? answerOf(item) : '';
@@ -811,6 +825,7 @@
     // 抽屉打开后才有真实布局，这时再量一次高度
     setTimeout(() => {
       autoGrow(el.fQ);
+      autoGrow(el.fAliases);
       autoGrow(el.fAnswer);
       autoGrow(el.fNote);
     }, 130);
@@ -845,7 +860,7 @@
     if (!node || node.tagName !== 'TEXTAREA') return;
     node.style.height = 'auto';
     // +6 留一点余量，最后一行不贴边；永远比刚好放下稍微长一点
-    const minH = node.id === 'fQ' ? 54 : node.id === 'fAnswer' ? 180 : 96;
+    const minH = node.id === 'fQ' || node.id === 'fAliases' ? 54 : node.id === 'fAnswer' ? 180 : 96;
     node.style.height = Math.max(node.scrollHeight + 6, minH) + 'px';
   }
 
@@ -875,8 +890,14 @@
     const ans = el.fAnswer.value.trim();
     const segs = ans ? [ans] : [];
 
+    const aliases = el.fAliases.value
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
     const payload = {
       q,
+      aliases,
       domain: el.fDomain.value.trim(),
       cat: defaultCatId(),
       segments: segs,

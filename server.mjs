@@ -76,9 +76,16 @@ function normalize(o) {
       ? [o.a]
       : [];
 
+  const aliases = Array.isArray(o.aliases)
+    ? o.aliases.map((x) => String(x ?? '').trim()).filter(Boolean).slice(0, 20)
+    : typeof o.aliases === 'string'
+      ? o.aliases.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).slice(0, 20)
+      : [];
+
   return {
     id: typeof o.id === 'string' && o.id ? o.id : newId(),
     q: typeof o.q === 'string' ? o.q : String(o.q ?? ''),
+    aliases,
     domain: typeof o.domain === 'string' ? o.domain.trim() : '',
     cat: typeof o.cat === 'string' && o.cat.trim() ? o.cat.trim() : defaultCat(),
     segments,
@@ -417,6 +424,7 @@ const handler = async (req, res) => {
         item = normalize({
           ...prev,
           q,
+          aliases: body.aliases !== undefined ? body.aliases : prev.aliases,
           domain: typeof body.domain === 'string' ? body.domain.trim() : prev.domain,
           cat: tag.cat,
           segments: body.segments ?? prev.segments,
@@ -434,6 +442,7 @@ const handler = async (req, res) => {
         if (!tag.ok) return json(res, 400, { error: tagError(tag) });
         item = normalize({
           q,
+          aliases: body.aliases,
           domain: typeof body.domain === 'string' ? body.domain.trim() : '',
           cat: tag.cat,
           segments: body.segments,
