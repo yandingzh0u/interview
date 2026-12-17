@@ -491,11 +491,13 @@
       '<div class="fu-list">' +
       item.fu
         .map(
-          (f, i) => `<div class="fu-item">
-            <span class="fu-arrow">→</span>
-            <span class="fu-q">${escapeHtml(f.q)}</span>
-            ${f.hint ? `<button class="fu-toggle" data-fu="${i}">提示</button>` : ''}
-            ${f.hint ? `<div class="fu-hint" data-fuhint="${i}" hidden>${escapeHtml(f.hint)}</div>` : ''}
+          (f, i) => `<div class="fu-item${f.hint ? ' has-hint' : ''}">
+            <div class="fu-item-head"${f.hint ? ` data-fu="${i}"` : ''}>
+              <span class="fu-idx">${i + 1}</span>
+              <span class="fu-q">${escapeHtml(f.q)}</span>
+              ${f.hint ? `<button type="button" class="fu-toggle" data-fu="${i}">看答案</button>` : ''}
+            </div>
+            ${f.hint ? `<div class="fu-hint markdown" data-fuhint="${i}" hidden>${md(f.hint)}</div>` : ''}
           </div>`
         )
         .join('') +
@@ -828,6 +830,7 @@
       autoGrow(el.fAliases);
       autoGrow(el.fAnswer);
       autoGrow(el.fNote);
+      $$('textarea', el.fuEditor).forEach(autoGrow);
     }, 130);
     setTimeout(() => el.fQ.focus(), 120);
   }
@@ -860,7 +863,11 @@
     if (!node || node.tagName !== 'TEXTAREA') return;
     node.style.height = 'auto';
     // +6 留一点余量，最后一行不贴边；永远比刚好放下稍微长一点
-    const minH = node.id === 'fQ' || node.id === 'fAliases' ? 54 : node.id === 'fAnswer' ? 180 : 96;
+    let minH = 96;
+    if (node.id === 'fQ' || node.id === 'fAliases') minH = 54;
+    else if (node.id === 'fAnswer') minH = 180;
+    else if (node.classList.contains('fu-q-input')) minH = 42;
+    else if (node.classList.contains('fu-h-input')) minH = 68;
     node.style.height = Math.max(node.scrollHeight + 6, minH) + 'px';
   }
 
@@ -872,12 +879,16 @@
     el.fuEditor.innerHTML = state.editFu
       .map(
         (f, i) => `<div class="fu-row">
-          <input data-fuq="${i}" value="${escapeHtml(f.q)}" placeholder="追问的问题">
-          <input data-fuh="${i}" value="${escapeHtml(f.hint)}" placeholder="答题提示（可空）">
-          <button type="button" class="fu-del" data-fudel="${i}" title="删除">✕</button>
+          <div class="fu-row-head">
+            <span class="fu-row-idx">追问 ${i + 1}</span>
+            <button type="button" class="fu-del" data-fudel="${i}" title="删除这条追问">删除</button>
+          </div>
+          <textarea class="fu-q-input" data-fuq="${i}" rows="1" placeholder="追问的问题">${escapeHtml(f.q)}</textarea>
+          <textarea class="fu-h-input" data-fuh="${i}" rows="2" placeholder="追问答案（支持换行与 Markdown，可空）">${escapeHtml(f.hint)}</textarea>
         </div>`
       )
       .join('');
+    $$('textarea', el.fuEditor).forEach(autoGrow);
   }
 
   async function saveDrawer() {
@@ -1136,12 +1147,18 @@
 
 
     el.layers.addEventListener('click', (e) => {
-      const btn = e.target.closest('.fu-toggle');
-      if (!btn) return;
-      const hint = el.layers.querySelector(`[data-fuhint="${btn.dataset.fu}"]`);
+      const trigger = e.target.closest('.fu-toggle, .fu-item-head[data-fu]');
+      if (!trigger) return;
+      const idx = trigger.dataset.fu;
+      const hint = el.layers.querySelector(`[data-fuhint="${idx}"]`);
       if (!hint) return;
       hint.hidden = !hint.hidden;
-      btn.textContent = hint.hidden ? '提示' : '收起';
+      const btn = el.layers.querySelector(`.fu-toggle[data-fu="${idx}"]`);
+      if (btn) {
+        btn.textContent = hint.hidden ? '看答案' : '收起';
+        btn.classList.toggle('is-open', !hint.hidden);
+      }
+      if (!hint.hidden) paint(hint);
     });
 
     // 筛选
@@ -1253,6 +1270,7 @@
 
     $('#btnAddFu').addEventListener('click', () => {
       state.editFu.push({ q: '', hint: '' });
+      state.drawerDirty = true;
       renderFuEditor();
       const inputs = $$('[data-fuq]', el.fuEditor);
       if (inputs.length) inputs[inputs.length - 1].focus();
@@ -1261,6 +1279,7 @@
       const b = e.target.closest('[data-fudel]');
       if (!b) return;
       state.editFu.splice(Number(b.dataset.fudel), 1);
+      state.drawerDirty = true;
       renderFuEditor();
     });
     el.fuEditor.addEventListener('input', (e) => {
